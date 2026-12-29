@@ -84,7 +84,7 @@
             <option value="archive_matches">Archive matches 1968–2022 (BASIC or any History plan)</option>
             <option value="archive_players">Archive player bios (BASIC or any History plan)</option>
             <option value="archive_career">Archive career aggregates (BASIC or any History plan)</option>
-            <option value="rankings">Rankings (PRO listing / ULTRA per-player)</option>
+            <option value="rankings">Rankings (ULTRA)</option>
             <option value="health">API health</option>
         </select>
     </div>
@@ -240,8 +240,9 @@
        list rather than merging two people into one record.</p>
     <p><code>rankings</code> has TWO modes: without <code>player</code> ids it
        returns the full published table in rank order for exactly one
-       <code>system</code> (PRO); with <code>player</code> ids it returns
-       point-in-time per-player records at <code>as_of</code> (ULTRA).
+       <code>system</code>. With <code>player</code> ids it returns
+       point-in-time per-player records at <code>as_of</code>. Both modes
+       need ULTRA.
        <code>utr</code> is a rating, not a ranking — it has no listing mode.</p>
     <p>Tiers: <code>live</code>, <code>upcoming</code>, <code>match</code>,
        <code>score</code>, <code>player_search</code>, <code>player</code> and
@@ -251,12 +252,15 @@
        fetching a single completed match by id via <code>match</code> stays
        free. <code>h2h</code>, <code>archive_matches</code>,
        <code>archive_players</code> and <code>archive_career</code> also need
-       BASIC ($9.99/mo) or any History plan. <code>rankings</code> listings
-       need PRO ($29.99/mo); per-player rankings and <code>statistics</code>
-       need ULTRA ($99.99/mo).</p>
+       BASIC ($9.99/mo) or any History plan. <code>rankings</code> in both
+       modes and the market embed on <code>match</code> need ULTRA
+       ($99.99/mo) since 30 December 2026. A Pro subscription that was
+       active when the change took effect keeps these while it runs. <code>statistics</code> and the analysis
+       embed need ULTRA too.</p>
     <p>Failures are reported through <code>node.error</code> (catchable with a
        <b>catch</b> node) with friendly messages: 401 bad key, 403 endpoint
-       above your plan tier (naming the exact tier that unlocks it), 429 rate
+       above your plan tier (naming the plan the API names in
+       <code>upgrade_tier</code>, or "a higher plan" when it names none), 429 rate
        limit (with retry hint, and the daily reset instant when the day quota
        is spent). A 429 <code>abuse_throttled</code> means the key kept
        requesting long after its quota was spent and is blocked for 24 hours

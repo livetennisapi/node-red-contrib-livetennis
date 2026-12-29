@@ -79,18 +79,44 @@ describe("client (pure)", function () {
         assert.strictEqual(flat.is_tiebreak, null);
     });
 
-    it("maps 403 to the friendly tier-wall message", function () {
+    it("maps a 403 that names no plan to 'a higher plan' (recorded fixture)", function () {
         const err = client.friendlyHttpError(403, JSON.stringify(fixture("error_403_markets").body));
-        assert.match(err.message, /not included in your plan/);
-        assert.match(err.message, /upgrade_required/);
+        assert.strictEqual(err.message,
+            "Live Tennis API: this endpoint needs a higher plan (403 (upgrade_required)). See https://livetennisapi.com/#pricing");
+        assert.strictEqual(err.upgradeTier, null);
         assert.strictEqual(err.status, 403);
     });
 
-    it("maps a completed-listing 403 to the BASIC/History upgrade message", function () {
-        const err = client.friendlyHttpError(403, JSON.stringify(fixture("error_403_markets").body), null, "completed");
-        assert.match(err.message, /Completed-match listings need the BASIC tier \(\$9\.99\/mo\) or any History plan/);
+    it("maps a 403 whose body names ultra to a message naming ULTRA", function () {
+        const err = client.friendlyHttpError(403, JSON.stringify({ error: "upgrade_required", upgrade_tier: "ultra" }));
+        assert.strictEqual(err.message,
+            "Live Tennis API: this endpoint needs the ULTRA plan (403 (upgrade_required)). See https://livetennisapi.com/#pricing");
+        assert.strictEqual(err.upgradeTier, "ULTRA");
+    });
+
+    it("reads upgrade_tier trimmed and in any case, and ignores what is not a plan", function () {
+        assert.strictEqual(client.upgradeTierFromBody({ upgrade_tier: " Pro " }), "PRO");
+        assert.strictEqual(client.upgradeTierFromBody({ upgrade_tier: "BASIC" }), "BASIC");
+        assert.strictEqual(client.upgradeTierFromBody({ upgrade_tier: "free" }), "FREE");
+        assert.strictEqual(client.upgradeTierFromBody({ upgrade_tier: "gold" }), null);
+        assert.strictEqual(client.upgradeTierFromBody({ upgrade_tier: 3 }), null);
+        assert.strictEqual(client.upgradeTierFromBody({}), null);
+        assert.strictEqual(client.upgradeTierFromBody(undefined), null);
+        const err = client.friendlyHttpError(403, JSON.stringify({ error: "upgrade_required", upgrade_tier: "platinum" }), null, "rankings");
+        assert.match(err.message, /Rankings need a higher plan\./);
+        assert.doesNotMatch(err.message, /platinum/);
+    });
+
+    it("maps a completed-listing 403 to the plan the body names, or any History plan", function () {
+        const err = client.friendlyHttpError(403, JSON.stringify({
+            error: "upgrade_required", upgrade_tier: "basic", upgrade_price_usd_month: "9.99"
+        }), null, "completed");
+        assert.match(err.message, /Completed-match listings need the BASIC plan \(\$9\.99\/mo\) or any History plan\./);
         assert.match(err.message, /https:\/\/livetennisapi\.com\/subscribe\/upgrade/);
         assert.strictEqual(err.status, 403);
+        const bare = client.friendlyHttpError(403, JSON.stringify(fixture("error_403_markets").body), null, "completed");
+        assert.match(bare.message, /Completed-match listings need a higher plan or any History plan\./);
+        assert.doesNotMatch(bare.message, /BASIC/);
     });
 
     it("maps 429 with a Retry-After hint", function () {
@@ -137,16 +163,23 @@ describe("client (pure)", function () {
         assert.ok(url.endsWith("/matches/22227/statistics"));
     });
 
-    it("maps tier-gated 403s to the exact unlocking tier", function () {
-        const body = JSON.stringify(fixture("error_403_markets").body);
-        assert.match(client.friendlyHttpError(403, body, null, "h2h").message,
-            /Head-to-head records need the BASIC tier \(\$9\.99\/mo\) or any History plan/);
-        assert.match(client.friendlyHttpError(403, body, null, "archive_matches").message,
-            /1968–2022 results archive needs the BASIC tier/);
-        assert.match(client.friendlyHttpError(403, body, null, "rankings").message,
-            /PRO tier \(\$29\.99\/mo\); per-player as-of records need ULTRA \(\$99\.99\/mo\)/);
-        assert.match(client.friendlyHttpError(403, body, null, "statistics").message,
-            /Match statistics need the ULTRA tier \(\$99\.99\/mo\)/);
+    it("maps tier-gated 403s to the plan the body names, never a hard-coded one", function () {
+        const basic = JSON.stringify({ error: "upgrade_required", upgrade_tier: "basic" });
+        const ultra = JSON.stringify({ error: "upgrade_required", upgrade_tier: "ultra", upgrade_price_usd_month: "99.99" });
+        const none = JSON.stringify(fixture("error_403_markets").body);
+        assert.match(client.friendlyHttpError(403, basic, null, "h2h").message,
+            /Head-to-head records need the BASIC plan or any History plan/);
+        assert.match(client.friendlyHttpError(403, basic, null, "archive_matches").message,
+            /1968 to 2022 results archive needs the BASIC plan/);
+        assert.match(client.friendlyHttpError(403, ultra, null, "rankings").message,
+            /Rankings need the ULTRA plan \(\$99\.99\/mo\)\./);
+        assert.match(client.friendlyHttpError(403, ultra, null, "statistics").message,
+            /Match statistics need the ULTRA plan \(\$99\.99\/mo\)\./);
+        for (const op of ["rankings", "statistics", "h2h", "archive_career"]) {
+            const msg = client.friendlyHttpError(403, none, null, op).message;
+            assert.match(msg, /need(s)? a higher plan/, op);
+            assert.doesNotMatch(msg, /BASIC|PRO|ULTRA/, op);
+        }
     });
 
     it("maps a daily 429 with its resets_at instant", function () {
@@ -233,7 +266,7 @@ describe("live tennis node", function () {
             const n1 = helper.getNode("n1");
             n1.on("call:error", function (call) {
                 try {
-                    assert.match(call.firstArg.message, /not included in your plan/);
+                    assert.match(call.firstArg.message, /this endpoint needs a higher plan/);
                     done();
                 } catch (e) { done(e); }
             });
@@ -241,13 +274,13 @@ describe("live tennis node", function () {
         });
     });
 
-    it("reports the BASIC/History upgrade path on a completed-listing 403", function (done) {
+    it("reports the plan the body names on a completed-listing 403", function (done) {
         helper.load([configNode, liveTennisNode], FLOW, CREDS, function () {
-            stubFetch(403, fixture("error_403_markets").body);
+            stubFetch(403, { error: "upgrade_required", upgrade_tier: "basic" });
             const n1 = helper.getNode("n1");
             n1.on("call:error", function (call) {
                 try {
-                    assert.match(call.firstArg.message, /BASIC tier \(\$9\.99\/mo\) or any History plan/);
+                    assert.match(call.firstArg.message, /BASIC plan or any History plan/);
                     assert.match(call.firstArg.message, /subscribe\/upgrade/);
                     done();
                 } catch (e) { done(e); }
