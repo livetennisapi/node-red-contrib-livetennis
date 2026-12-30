@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.1 - 2026-12-30
+
+### Changed
+- `rankings` needs ULTRA in both modes from 30 December 2026. So does the
+  market embed on `match`. The README, the editor labels and the node help now
+  say so. A Pro subscription that was active when the change took effect keeps these
+  while it runs.
+- PRO is the BASIC data with 10,000 calls a day and 300 a minute.
+- The README and the example flow no longer point faster polling or an
+  always-on dashboard at Basic. Live scores on a dashboard, site or app are an
+  ULTRA use.
+- The package author is Synapse Research Ltd.
+
+### Fixed
+- A 403 now names the plan the API gives in `upgrade_tier`, read in any case.
+  When the body names none, the message says "a higher plan". The node no
+  longer hard-codes a plan per operation.
+
 ## 0.2.0 — 2026-08-07
 
 ### Added

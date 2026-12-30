@@ -13,7 +13,8 @@
  *  - list endpoints return {data, meta}; single resources return the object
  *  - score.server is nullable; score.points are STRINGS ("0","15","40","A");
  *    score.games is per-player growing per-set arrays
- *  - a 403 means the endpoint is above the key's tier (upgrade_required)
+ *  - a 403 means the endpoint is above the key's tier (upgrade_required),
+ *    and its body names the plan that unlocks it in `upgrade_tier`
  *  - list filters: `player` is repeatable (max 50 ids), `country` is a
  *    lowercase 3-letter IOC-style code, `from`/`to` are play dates; an
  *    unknown filter VALUE is a 400 (never silently ignored)
@@ -95,20 +96,35 @@ function buildRequest(operation, params, apiKey, baseUrl) {
     return { url: url.toString(), headers };
 }
 
-// operation -> what a 403 on it means (mirrors the tier notes in the node help)
+// The plans a 403 body may name in `upgrade_tier`.
+const KNOWN_TIERS = ["FREE", "BASIC", "PRO", "ULTRA"];
+
+/**
+ * The plan a 403 body names in `upgrade_tier`, trimmed and upper-cased, or
+ * null when it names none or names something that is not a plan.
+ */
+function upgradeTierFromBody(body) {
+    if (!body || typeof body.upgrade_tier !== "string") { return null; }
+    const tier = body.upgrade_tier.trim().toUpperCase();
+    return KNOWN_TIERS.includes(tier) ? tier : null;
+}
+
+// operation -> what a 403 on it is about. The plan itself comes from the
+// API's answer (`upgrade_tier`), never from this table.
 const TIER_WALLS = {
-    completed: "Completed-match listings need the BASIC tier ($9.99/mo) or any History plan",
-    h2h: "Head-to-head records need the BASIC tier ($9.99/mo) or any History plan",
-    archive_matches: "The 1968–2022 results archive needs the BASIC tier ($9.99/mo) or any History plan",
-    archive_players: "The 1968–2022 results archive needs the BASIC tier ($9.99/mo) or any History plan",
-    archive_career: "The 1968–2022 results archive needs the BASIC tier ($9.99/mo) or any History plan",
-    rankings: "Rankings listings need the PRO tier ($29.99/mo); per-player as-of records need ULTRA ($99.99/mo)",
-    statistics: "Match statistics need the ULTRA tier ($99.99/mo)"
+    completed: { needs: "Completed-match listings need", history: true },
+    h2h: { needs: "Head-to-head records need", history: true },
+    archive_matches: { needs: "The 1968 to 2022 results archive needs", history: true },
+    archive_players: { needs: "The 1968 to 2022 results archive needs", history: true },
+    archive_career: { needs: "The 1968 to 2022 results archive needs", history: true },
+    rankings: { needs: "Rankings need" },
+    statistics: { needs: "Match statistics need" }
 };
 
 /**
- * Map an HTTP failure to a friendly, actionable error. The optional
- * `operation` sharpens the 403 with the exact tier that unlocks it.
+ * Map an HTTP failure to a friendly, actionable error. A 403 names a plan
+ * only when the API named one in `upgrade_tier`, and otherwise says "a
+ * higher plan". The optional `operation` says what the 403 is about.
  */
 function friendlyHttpError(status, bodyText, retryAfter, operation) {
     let body;
@@ -121,16 +137,22 @@ function friendlyHttpError(status, bodyText, retryAfter, operation) {
         );
     }
     if (status === 403) {
-        if (TIER_WALLS[operation]) {
-            return new LiveTennisError(
-                `Live Tennis API: ${TIER_WALLS[operation]} — upgrade at https://livetennisapi.com/subscribe/upgrade (403${apiError})`,
+        const tier = upgradeTierFromBody(body);
+        const rawPrice = body ? body.upgrade_price_usd_month : undefined;
+        const price = tier && /^\d+(\.\d+)?$/.test(String(rawPrice)) ? ` ($${rawPrice}/mo)` : "";
+        const plan = tier ? `the ${tier} plan${price}` : "a higher plan";
+        const wall = TIER_WALLS[operation];
+        const err = wall
+            ? new LiveTennisError(
+                `Live Tennis API: ${wall.needs} ${plan}${wall.history ? " or any History plan" : ""}. Upgrade at https://livetennisapi.com/subscribe/upgrade (403${apiError})`,
+                status, body
+            )
+            : new LiveTennisError(
+                `Live Tennis API: this endpoint needs ${plan} (403${apiError}). See https://livetennisapi.com/#pricing`,
                 status, body
             );
-        }
-        return new LiveTennisError(
-            `Live Tennis API: this endpoint is not included in your plan (403${apiError}). See https://livetennisapi.com/#pricing`,
-            status, body
-        );
+        err.upgradeTier = tier;
+        return err;
     }
     if (status === 429) {
         if (body && body.error === "abuse_throttled") {
@@ -266,6 +288,7 @@ module.exports = {
     LiveTennisError,
     buildRequest,
     friendlyHttpError,
+    upgradeTierFromBody,
     flattenMatch,
     flattenPlayer,
     shapePayload,

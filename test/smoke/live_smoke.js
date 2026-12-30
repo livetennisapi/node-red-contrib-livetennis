@@ -84,7 +84,7 @@ describe("LIVE smoke (real network)", function () {
         });
     });
 
-    it("403 tier wall is friendly (markets is PRO, key is FREE)", async function () {
+    it("403 tier wall is friendly (markets is ULTRA, key is FREE)", async function () {
         // /markets is not one of this node's operations, so drive the client's
         // error mapping directly against the real endpoint.
         const client = require("../../nodes/lib/client");
@@ -94,6 +94,6 @@ describe("LIVE smoke (real network)", function () {
         assert.strictEqual(res.status, 403);
         const err = client.friendlyHttpError(res.status, await res.text(), null);
         console.log("SMOKE 403 ->", err.message);
-        assert.match(err.message, /not included in your plan/);
+        assert.match(err.message, /this endpoint needs the ULTRA plan/);
     });
 });

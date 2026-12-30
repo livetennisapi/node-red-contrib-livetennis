@@ -10,8 +10,7 @@ Challenger, ITF and juniors**.
 
 - Free tier: **100 requests/day, 30/minute, no card** —
   [get a key](https://livetennisapi.com/subscribe/free). That sustains one
-  poll every 15 minutes (96/day); faster polling needs Basic
-  ($9.99 — 1,000/day, enough for ~90-second polling).
+  poll every 15 minutes (96/day). Faster polling needs a paid plan.
 - API reference: <https://docs.livetennisapi.com>
 
 ## Install
@@ -50,8 +49,11 @@ then restart Node-RED.
 | `archive_matches` | `GET /history/archive/matches` | `tour` (atp\|wta), `name`, `from`, `to`, `round`, `level`, `limit`, `offset` | **BASIC or any History plan** |
 | `archive_players` | `GET /history/archive/players` | `name`, `tour` (atp\|wta), `limit`, `offset` | **BASIC or any History plan** |
 | `archive_career` | `GET /history/archive/career?name=` | `name` | **BASIC or any History plan** |
-| `rankings` | `GET /rankings` | `player`, `system`, `as_of`, `limit`, `offset` | **PRO** (listing: one `system`, no `player`) / **ULTRA** (per-player, `player` ids) |
+| `rankings` | `GET /rankings` | `player`, `system`, `as_of`, `limit`, `offset` | **ULTRA**¹ (listing with one `system` and no `player`, or per-player with `player` ids) |
 | `health` | `GET /health` | — (no auth) | — |
+
+¹ ULTRA since 30 December 2026. A Pro subscription that was active when the change took effect keeps these while it runs.
+That covers the `rankings` listing and the market embed on `match`.
 
 `tour` is one of `atp`, `wta`, `challenger`, `itf`, `juniors` (each value covers
 its singles **and** doubles draws); the archive operations accept `atp` and
@@ -82,9 +84,9 @@ filter value is a **400** — never silently ignored):
   name fragment is refused with the candidate list (`ambiguous_name`) rather
   than merging two people into one record.
 - `rankings` has **two modes**: without `player` it returns the full published
-  table in rank order for exactly one `system` (**PRO**); with `player` ids
-  (repeatable, max 50) it returns point-in-time records in force at `as_of`
-  (**ULTRA**). Systems: `atp`, `wta`, `itf_jt`, `itf_mt`, `itf_wt`, `utr` —
+  table in rank order for exactly one `system`. With `player` ids
+  (repeatable, max 50) it returns point-in-time records in force at `as_of`.
+  Both modes need **ULTRA**. Systems: `atp`, `wta`, `itf_jt`, `itf_mt`, `itf_wt`, `utr`.
   `utr` is a rating, not a ranking, and has no listing mode.
 
 ## Message overrides
@@ -129,15 +131,14 @@ Failures are raised via `node.error(err, msg)` — catch them with a **catch**
 node. Messages are actionable:
 
 - **401** — key missing, unknown or disabled (with the free-signup link)
-- **403** — the endpoint is above your plan tier (`upgrade_required`), and the
-  message names the exact tier that unlocks it: `completed`, `h2h` and the
-  archive operations need **BASIC** ($9.99/mo) or **any History plan**;
-  `rankings` listings need **PRO** ($29.99/mo); per-player rankings and
-  `statistics` need **ULTRA** ($99.99/mo) — upgrade at
+- **403**: the endpoint is above your plan tier (`upgrade_required`). The
+  message names the plan the API names in `upgrade_tier`, or says "a higher
+  plan" when it names none. `completed`, `h2h` and the archive operations
+  need **BASIC** ($9.99/mo) or **any History plan**. `rankings` in both modes
+  and `statistics` need **ULTRA** ($99.99/mo). Upgrade at
   <https://livetennisapi.com/subscribe/upgrade>. (Fetching a single completed
-  match by id via `match` stays FREE.) Match events and markets need PRO;
-  model analysis needs ULTRA — those are embeds on `match` detail, present
-  only when your key unlocks them.
+  match by id via `match` stays FREE.) The market and model analysis embeds
+  on `match` detail need ULTRA, and appear only on a key with that plan.
 - **429** `rate_limited` — rate limit reached, with the `Retry-After` hint;
   when the *daily* quota is spent the message includes the exact `resets_at`
   instant from the response body
@@ -155,10 +156,12 @@ node. Messages are actionable:
 | PRO | 300 | 10,000 | $29.99/mo |
 | ULTRA | 600 | 500,000 | $99.99/mo |
 
+PRO is the BASIC data with 10,000 calls a day and 300 a minute.
+
 Every response carries `X-RateLimit-Limit` / `X-RateLimit-Remaining` /
 `X-RateLimit-Reset` headers, and 429s carry `Retry-After`. On a FREE key
-(100/day) poll no faster than every 15 minutes; an always-on dashboard is
-a BASIC-tier ($9.99/mo) workload.
+(100/day) poll no faster than every 15 minutes. Live scores on an always-on
+dashboard, site or app are an ULTRA use.
 
 ## Authentication
 
@@ -173,8 +176,8 @@ exported with your flows. Only `health` is unauthenticated.
 An importable example lives under *Import → Examples →
 @livetennisapi/node-red-contrib-livetennis* once the package is installed
 (`examples/Live Tennis Quickstart.json`): an inject node polls `live` every
-15 minutes (96 req/day — inside the free tier's 100/day cap, with no room for
-a second polling node; poll faster on Basic) into a debug node.
+15 minutes (96 req/day, inside the free tier's 100/day cap with no room for
+a second polling node) into a debug node. Faster polling needs a paid plan.
 
 ```json
 [
