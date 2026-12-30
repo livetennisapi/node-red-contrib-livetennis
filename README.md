@@ -222,6 +222,17 @@ Steps per <https://flows.nodered.org/add/node> (read 2026-07-24):
    fix any ❌ items and use the *request refresh* link on the node's page after
    publishing a fix.
 
+### Releasing
+
+A maintainer publishes each release to npm by hand for now. The npm trusted
+publisher for this package isn't set up yet, so `.github/workflows/release.yml`
+can't log in to npm.
+
+Once the trusted publisher names `release.yml`, start that workflow by hand
+(Actions, Release, Run workflow). It lints, tests and publishes with
+provenance. It skips a version that is already on npm. After its first green
+publish, the tag trigger can come back.
+
 ## Affiliate program
 
 Know developers who need tennis data? The [affiliate program](https://affiliates.livetennisapi.com/program) pays 51% recurring commission for the life of every referred subscription — 30-day cookie, and the people you refer get 10% off.
