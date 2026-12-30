@@ -1,60 +1,68 @@
-# Publishes @livetennisapi/node-red-contrib-livetennis to npm on every v*.*.* tag,
-# with an npm provenance attestation (same pattern as livetennisapi/n8n-nodes-livetennisapi).
+# Publishes @livetennisapi/node-red-contrib-livetennis to npm. It runs only
+# when a maintainer starts it by hand (workflow_dispatch).
 #
-# Authentication — either of:
-#   A. OIDC Trusted Publishing (no long-lived secret): on npmjs.com, package
-#      settings → Trusted Publishers → GitHub Actions, repository
-#      livetennisapi/node-red-contrib-livetennis, workflow release.yml.
-#      Leave NPM_TOKEN unset.
-#   B. NPM_TOKEN repo secret (granular automation token with publish access
-#      to the @livetennisapi scope). Required for the FIRST publish if a
-#      trusted publisher cannot be configured before the package exists.
+# Until 30 Dec 2026 it ran on every v*.*.* tag and failed every time. The repo
+# has no npm token and npm had no trusted publisher for this package, so npm
+# answered 404 on the publish. 0.2.0 and 0.2.1 were published by hand.
 #
-# The first publish of a scoped package must be public — hence --access public.
+# Releases stay manual until the npm trusted publisher for this package names
+# this workflow file, release.yml. Then a manual run publishes with OIDC and
+# provenance, and the tag trigger can come back. See the maintainer notes in
+# README.md.
 
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # Required to mint the OIDC token for provenance / trusted publishing.
-      id-token: write
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@livetennisapi/node-red-contrib-livetennis
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
 
-      # OIDC trusted publishing needs npm >= 11.5.1 (node 22 bundles npm 10).
-      - name: Update npm
-        run: npm install --global npm@latest
+      # Exactly the locked tree, and no dependency's install scripts run in a
+      # job that can mint an OIDC token.
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
 
-      - name: Install dependencies
-        run: npm install
-
-      - name: Run lint
-        run: npm run lint
-
-      - name: Run tests
-        run: npm test
-
-      - name: Publish to npm
+      # A run started from a tag must publish the version that tag names.
+      - name: Assert the tag matches package.json
+        if: github.ref_type == 'tag'
         run: |
-          if [ -n "$NPM_TOKEN" ]; then
-            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$PKG" ]; then
+            echo "::error::tag ($TAG) does not match package.json ($PKG)"
+            exit 1
           fi
-          npm publish --provenance --access public
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          echo "tag and version agree: $PKG"
+
+      # npm >= 11.5.1 is required for OIDC trusted publishing. Pinned to an
+      # exact release so a new npm cannot change a publish without a commit.
+      - run: npm install -g --ignore-scripts npm@12.2.3
+
+      # Releases are published by hand for now, so the version is often on npm
+      # already. Skip it then, so the run stays green.
+      - name: Publish to npm (skip if already published)
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$(npm view "@livetennisapi/node-red-contrib-livetennis@$PKG" version 2>/dev/null)" = "$PKG" ]; then
+            echo "@livetennisapi/node-red-contrib-livetennis@$PKG is already on npm, skipping"
+          else
+            npm publish --provenance --access public
+          fi
