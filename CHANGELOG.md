@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2 (2027-01-02)
+
+### Changed
+- A maintainer now starts the release workflow by hand. It uses OIDC to
+  publish with provenance without a stored token. The README explains
+  how to run it.
+- The lockfile updates both copies of `minimatch` under ESLint to
+  11.0.31. This affects development only.
+
 ## 0.2.1 - 2026-12-30
 
 ### Changed
